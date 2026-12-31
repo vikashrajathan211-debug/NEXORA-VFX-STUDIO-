@@ -268,7 +268,7 @@ object AdvancedTrackingEngine {
                 bottomRight = pts[2],
                 bottomLeft = pts[3],
                 confidence = avgConf,
-                homography = h!!,
+                homography = h,
                 lostTrack = false,
             )
         }
