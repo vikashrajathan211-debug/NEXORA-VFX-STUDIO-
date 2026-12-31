@@ -1,0 +1,89 @@
+{
+  "entities": {
+    "CloudProjectMeta": {
+      "title": "CloudProjectMeta",
+      "description": "Per-user synced project library metadata for NEXORA VFX STUDIO (local media binaries remain on device).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the parent /users/{userId} path segment."
+        },
+        "name": {
+          "type": "string",
+          "description": "Project display name (1..120 chars)."
+        },
+        "projectType": {
+          "type": "string",
+          "enum": ["VIDEO_EDIT", "VFX_COMPOSITING", "CGI_3D", "FILM_CINEMATIC", "IMAGE_EDIT", "CUSTOM"],
+          "description": "NEXORA project type preset enum name."
+        },
+        "aspectRatio": {
+          "type": "string",
+          "description": "Canvas ratio label such as 16:9, 9:16, 1:1, or 4:3."
+        },
+        "width": {
+          "type": "integer",
+          "description": "Canvas width in pixels (160..7680)."
+        },
+        "height": {
+          "type": "integer",
+          "description": "Canvas height in pixels (160..7680)."
+        },
+        "fps": {
+          "type": "integer",
+          "description": "Sequence frame rate (12..120)."
+        },
+        "clipCount": {
+          "type": "integer",
+          "description": "Number of timeline clips (0..10000)."
+        },
+        "assetCount": {
+          "type": "integer",
+          "description": "Number of imported media assets (0..10000)."
+        },
+        "durationMs": {
+          "type": "integer",
+          "description": "Project timeline duration in milliseconds (>= 0)."
+        },
+        "fileSizeBytes": {
+          "type": "integer",
+          "description": "Local project folder size in bytes (>= 0)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set once via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "projectType",
+        "aspectRatio",
+        "width",
+        "height",
+        "fps",
+        "clipCount",
+        "assetCount",
+        "durationMs",
+        "fileSizeBytes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": {
+        "$ref": "#/entities/CloudProjectMeta"
+      },
+      "description": "User-isolated cloud backup metadata for NEXORA VFX STUDIO projects."
+    }
+  }
+}

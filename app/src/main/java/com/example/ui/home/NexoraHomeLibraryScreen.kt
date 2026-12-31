@@ -382,27 +382,9 @@ fun NexoraHomeLibraryScreen(
 
     // ── DIALOGS ───────────────────────────────────────────────────────
     if (showProfileDialog) {
-        AlertDialog(
-            onDismissRequest = { showProfileDialog = false },
-            containerColor = c.elevated,
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Image(
-                        painter = painterResource(R.drawable.nx_brand_logo),
-                        contentDescription = "NX logo",
-                        modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)),
-                    )
-                    Text("Local Studio Profile", color = c.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Account Mode: Offline Local Workstation", color = c.textPrimary, fontSize = 12.sp)
-                    Text("Cloud sign-in is not enabled in this build. All projects and backups are stored privately inside app storage.", color = c.textSecondary, fontSize = 11.sp)
-                    Text("Projects Saved: ${state.recentProjects.size}", color = c.playhead, style = MonoTextStyles.micro)
-                }
-            },
-            confirmButton = { TextButton(onClick = { showProfileDialog = false }) { Text("Close", color = c.playhead) } },
+        FirebaseAccountDialog(
+            localProjects = state.recentProjects,
+            onDismiss = { showProfileDialog = false },
         )
     }
 
@@ -447,6 +429,13 @@ fun NexoraHomeLibraryScreen(
                     Text("GPU Renderer: ${state.gpuCapabilities.rendererName}", color = c.textSecondary, fontSize = 11.sp)
                     Text("GL: ${state.gpuCapabilities.glVersion}", color = c.textMuted, style = MonoTextStyles.micro)
                     Text("Max Texture: ${state.gpuCapabilities.maxTextureSize}px • H.264: ${if (state.gpuCapabilities.supportsH264Encode) "YES" else "NO"} • H.265: ${if (state.gpuCapabilities.supportsH265Encode) "YES" else "NO"}", color = c.textMuted, style = MonoTextStyles.micro)
+                    val fbCtx = androidx.compose.ui.platform.LocalContext.current
+                    val fbDiag = remember(fbCtx) { com.example.firebase.getFirebaseDiagnostics(fbCtx) }
+                    Text(
+                        "Firebase: ${if (fbDiag.isInitialized) "Connected (${fbDiag.projectId})" else "Not Initialized"} • App Check: ${fbDiag.appCheckMode}",
+                        color = if (fbDiag.isInitialized) c.live else c.danger,
+                        style = MonoTextStyles.micro,
+                    )
                     Text("Storage: Internal App Folder (NexoraProjects/)", color = c.textMuted, fontSize = 10.sp)
                 }
             },

@@ -1,0 +1,339 @@
+name: NEXORA VFX STUDIO Android APK Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Publish a GitHub Release when a signed Release APK is built"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexora-android-apk-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  APP_MODULE: ":app"
+  APP_ID: "com.aistudio.nexoravfx.kqrvmz"
+  JAVA_VERSION: "21"
+  ANDROID_PLATFORM_PACKAGE: "platforms;android-37.0"
+  ANDROID_PLATFORM_FALLBACK: "platforms;android-37"
+  ANDROID_BUILD_TOOLS_VERSION: "37.0.0"
+
+jobs:
+  build-android-apk:
+    name: Build & Test NEXORA VFX STUDIO APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    outputs:
+      debug_apk_built: ${{ steps.build_debug.outputs.built }}
+      release_signed: ${{ steps.build_release.outputs.signed }}
+      release_apk_name: ${{ steps.build_release.outputs.apk_name }}
+      version_name: ${{ steps.app_version.outputs.version_name }}
+      version_code: ${{ steps.app_version.outputs.version_code }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses and install SDK components
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install \
+            "platform-tools" \
+            "build-tools;${ANDROID_BUILD_TOOLS_VERSION}" \
+            "${ANDROID_PLATFORM_PACKAGE}" || \
+          sdkmanager --install \
+            "platform-tools" \
+            "build-tools;${ANDROID_BUILD_TOOLS_VERSION}" \
+            "${ANDROID_PLATFORM_FALLBACK}"
+
+      - name: Cache Gradle dependencies and wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Verify project structure and Gradle wrapper
+        run: |
+          set -euo pipefail
+          for required in settings.gradle.kts build.gradle.kts app/build.gradle.kts gradlew gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties; do
+            if [ ! -f "$required" ]; then
+              echo "::error::Missing required project file: $required"
+              exit 1
+            fi
+          done
+          chmod +x ./gradlew
+          ./gradlew --version --no-daemon
+
+      - name: Extract app version metadata
+        id: app_version
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+          VERSION_CODE="$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/' || true)"
+          VERSION_NAME="${VERSION_NAME:-1.0}"
+          VERSION_CODE="${VERSION_CODE:-1}"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Detected module=${APP_MODULE}, applicationId=${APP_ID}, versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}"
+
+      - name: Restore debug keystore for CI build
+        run: |
+          set -euo pipefail
+          if [ -f "debug.keystore" ]; then
+            echo "Existing debug.keystore found."
+          elif [ -f "debug.keystore.base64" ]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+            echo "Restored debug.keystore from debug.keystore.base64."
+          else
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated ephemeral CI debug.keystore (debug.keystore.base64 not present)."
+          fi
+
+      - name: Run JVM unit tests
+        run: |
+          set -euo pipefail
+          ./gradlew "${APP_MODULE}:testDebugUnitTest" --no-daemon --stacktrace
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXORA-VFX-STUDIO-Unit-Test-Report
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Build Debug APK
+        id: build_debug
+        run: |
+          set -euo pipefail
+          ./gradlew "${APP_MODULE}:assembleDebug" --no-daemon --stacktrace
+          DEBUG_APK="$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' | head -n1 || true)"
+          if [ -z "$DEBUG_APK" ] || [ ! -f "$DEBUG_APK" ]; then
+            echo "::error::Debug APK was not generated under app/build/outputs/apk/debug/"
+            exit 1
+          fi
+          echo "built=true" >> "$GITHUB_OUTPUT"
+          echo "apk_path=${DEBUG_APK}" >> "$GITHUB_OUTPUT"
+          ls -lh "$DEBUG_APK"
+
+      - name: Upload Debug APK artifact
+        if: steps.build_debug.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXORA-VFX-STUDIO-Debug-APK
+          path: ${{ steps.build_debug.outputs.apk_path }}
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Check release signing secrets
+        id: check_signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "has_secrets=true" >> "$GITHUB_OUTPUT"
+            echo "All required release signing secrets are configured."
+          else
+            echo "has_secrets=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Signed release APK is pending: configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD in repository secrets (legacy aliases KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD are also supported)."
+          fi
+
+      - name: Build and verify signed Release APK
+        id: build_release
+        if: steps.check_signing.outputs.has_secrets == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_FILE="${RUNNER_TEMP}/nexora-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+
+          if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+            echo "::error::Failed to verify key alias inside the decoded release keystore. Check signing secrets."
+            exit 1
+          fi
+
+          export KEYSTORE_PATH="$KEYSTORE_FILE"
+          ./gradlew "${APP_MODULE}:assembleRelease" \
+            -Pandroid.injected.signing.store.file="$KEYSTORE_FILE" \
+            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD" \
+            --no-daemon --stacktrace
+
+          RELEASE_APK="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' ! -name '*unsigned*' | head -n1 || true)"
+          if [ -z "$RELEASE_APK" ] || [ ! -f "$RELEASE_APK" ]; then
+            echo "::error::Signed Release APK was not found under app/build/outputs/apk/release/."
+            exit 1
+          fi
+
+          APKSIGNER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner"
+          if [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose "$RELEASE_APK"
+          else
+            echo "::error::apksigner not found at $APKSIGNER; refusing to mark APK as verified."
+            exit 1
+          fi
+
+          APK_NAME="$(basename "$RELEASE_APK")"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "apk_path=${RELEASE_APK}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          sha256sum "$RELEASE_APK"
+          ls -lh "$RELEASE_APK"
+
+      - name: Clean up temporary signing files
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/nexora-release.jks"
+          rm -f app/release.keystore
+
+      - name: Upload signed Release APK artifact
+        if: steps.build_release.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXORA-VFX-STUDIO-Release-APK
+          path: ${{ steps.build_release.outputs.apk_path }}
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Publish build status summary
+        if: always()
+        env:
+          DEBUG_BUILT: ${{ steps.build_debug.outputs.built }}
+          HAS_SECRETS: ${{ steps.check_signing.outputs.has_secrets }}
+          RELEASE_SIGNED: ${{ steps.build_release.outputs.signed }}
+          VERSION_NAME: ${{ steps.app_version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.app_version.outputs.version_code }}
+        run: |
+          {
+            echo "## NEXORA VFX STUDIO — Android Build Summary"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Module | \`${APP_MODULE}\` |"
+            echo "| Application ID | \`${APP_ID}\` |"
+            echo "| Version | \`${VERSION_NAME}\` (code \`${VERSION_CODE}\`) |"
+            echo "| JDK / Android SDK | JDK ${JAVA_VERSION} / \`${ANDROID_PLATFORM_PACKAGE}\` |"
+            echo "| Debug APK | $( [ "${DEBUG_BUILT:-false}" = "true" ] && echo "Built & uploaded (\`NEXORA-VFX-STUDIO-Debug-APK\`)" || echo "Failed or not produced" ) |"
+            if [ "${RELEASE_SIGNED:-false}" = "true" ]; then
+              echo "| Signed Release APK | Built, verified with apksigner & uploaded (\`NEXORA-VFX-STUDIO-Release-APK\`) |"
+            elif [ "${HAS_SECRETS:-false}" = "true" ]; then
+              echo "| Signed Release APK | Failed during release build or signature verification |"
+            else
+              echo "| Signed Release APK | Pending (GitHub Actions signing secrets not configured) |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish-github-release:
+    name: Publish Signed GitHub Release
+    needs: build-android-apk
+    if: >-
+      github.event_name != 'pull_request' &&
+      needs.build-android-apk.outputs.release_signed == 'true' &&
+      (github.event_name == 'push' || inputs.create_release == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download signed Release APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: NEXORA-VFX-STUDIO-Release-APK
+          path: dist-release-apk
+
+      - name: Create GitHub Release with signed APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ needs.build-android-apk.outputs.version_name }}
+          VERSION_CODE: ${{ needs.build-android-apk.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          APK_FILE="$(find dist-release-apk -type f -name '*.apk' ! -name '*unsigned*' | head -n1 || true)"
+          if [ -z "$APK_FILE" ] || [ ! -f "$APK_FILE" ]; then
+            echo "::error::No signed release APK found in downloaded artifact; aborting release."
+            exit 1
+          fi
+
+          if git rev-parse "v1.0.0" >/dev/null 2>&1 || gh release view "v1.0.0" >/dev/null 2>&1; then
+            TAG="v${VERSION_NAME}.${VERSION_CODE}-build.${GITHUB_RUN_NUMBER}"
+            if git rev-parse "$TAG" >/dev/null 2>&1 || gh release view "$TAG" >/dev/null 2>&1; then
+              TAG="v${VERSION_NAME}.${VERSION_CODE}-build.${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+            fi
+          else
+            TAG="v1.0.0"
+          fi
+
+          CHECKSUM="$(sha256sum "$APK_FILE" | awk '{print $1}')"
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          printf '%s\n' \
+            "## NEXORA VFX STUDIO ${TAG}" \
+            "" \
+            "Automated **signed** Android release build verified with \`apksigner\`." \
+            "" \
+            "- **Application ID:** \`${APP_ID}\`" \
+            "- **Version Name:** \`${VERSION_NAME}\`" \
+            "- **Version Code:** \`${VERSION_CODE}\`" \
+            "- **Commit:** \`${GITHUB_SHA}\`" \
+            "- **Workflow Run:** ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            "- **APK File:** \`$(basename "$APK_FILE")\`" \
+            "- **SHA-256:** \`${CHECKSUM}\`" \
+            > "$NOTES_FILE"
+
+          gh release create "$TAG" "$APK_FILE" \
+            --target "$GITHUB_SHA" \
+            --title "NEXORA VFX STUDIO ${TAG}" \
+            --notes-file "$NOTES_FILE"

@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCloudProject(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'name', 'projectType', 'aspectRatio',
+          'width', 'height', 'fps', 'clipCount', 'assetCount',
+          'durationMs', 'fileSizeBytes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'name', 'projectType', 'aspectRatio',
+          'width', 'height', 'fps', 'clipCount', 'assetCount',
+          'durationMs', 'fileSizeBytes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.projectType in ['VIDEO_EDIT', 'VFX_COMPOSITING', 'CGI_3D', 'FILM_CINEMATIC', 'IMAGE_EDIT', 'CUSTOM'] &&
+        data.aspectRatio is string && data.aspectRatio.size() >= 3 && data.aspectRatio.size() <= 16 &&
+        data.width is int && data.width >= 160 && data.width <= 7680 &&
+        data.height is int && data.height >= 160 && data.height <= 7680 &&
+        data.fps is int && data.fps >= 12 && data.fps <= 120 &&
+        data.clipCount is int && data.clipCount >= 0 && data.clipCount <= 10000 &&
+        data.assetCount is int && data.assetCount >= 0 && data.assetCount <= 10000 &&
+        data.durationMs is int && data.durationMs >= 0 &&
+        data.fileSizeBytes is int && data.fileSizeBytes >= 0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow get: if isOwner(userId) && isValidId(projectId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       isValidCloudProject(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       isValidCloudProject(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'projectType', 'aspectRatio', 'width', 'height',
+                         'fps', 'clipCount', 'assetCount', 'durationMs',
+                         'fileSizeBytes', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(projectId);
+    }
+  }
+}

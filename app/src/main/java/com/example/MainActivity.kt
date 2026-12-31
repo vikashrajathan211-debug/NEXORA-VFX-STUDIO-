@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.AppRoute
+import com.example.firebase.configureAppCheck
 import com.example.ui.NexoraWorkspaceScreen
 import com.example.ui.StudioViewModel
 import com.example.ui.home.AllToolsScreen
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.Black.toArgb()),
             navigationBarStyle = SystemBarStyle.dark(Color.Black.toArgb()),
