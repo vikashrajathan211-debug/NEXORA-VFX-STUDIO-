@@ -166,8 +166,8 @@ object VideoExportAndBackupEngine {
             }
 
             codec = MediaCodec.createByCodecName(codecInfo.name)
-            codec!!.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            codec!!.start()
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.start()
 
             muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             var trackIndex = -1
@@ -211,7 +211,7 @@ object VideoExportAndBackupEngine {
                         inBuf.clear()
                         val bytesToCopy = minOf(inBuf.remaining(), yuvBuffer.size)
                         inBuf.put(yuvBuffer, 0, bytesToCopy)
-                        codec!!.queueInputBuffer(inIdx, 0, bytesToCopy, frameIdx * frameDurationUs, 0)
+                        codec.queueInputBuffer(inIdx, 0, bytesToCopy, frameIdx * frameDurationUs, 0)
                     }
                 }
 
@@ -223,9 +223,9 @@ object VideoExportAndBackupEngine {
             }
 
             // Signal EOS
-            val eosInIdx = codec!!.dequeueInputBuffer(10_000L)
+            val eosInIdx = codec.dequeueInputBuffer(10_000L)
             if (eosInIdx >= 0) {
-                codec!!.queueInputBuffer(eosInIdx, 0, 0, totalFrames * frameDurationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                codec.queueInputBuffer(eosInIdx, 0, 0, totalFrames * frameDurationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             }
             drainEncoder(codec!!, muxer!!, bufferInfo, endOfStream = true, trackIndex, muxerStarted)
             onProgress(1f)
