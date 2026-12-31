@@ -56,7 +56,10 @@ jobs:
           distribution: temurin
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v
+        with:
+          accept-android-sdk-licenses: true
+      
 
       - name: Accept Android SDK licenses and install SDK components
         run: |
