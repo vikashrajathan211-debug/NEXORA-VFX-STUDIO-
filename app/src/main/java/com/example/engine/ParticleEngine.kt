@@ -423,7 +423,7 @@ object ParticleEngine {
             val fade = if (layer.kind == ParticleSystemKind.RAIN || layer.kind == ParticleSystemKind.SNOW) {
                 (1f - t * 0.25f) * p.depth
             } else {
-                sin((t * PI).toDouble()).toFloat().coerceIn(0f, 1f)
+                sin((t * PI).()).toFloat().coerceIn(0f, 1f)
             }
             val alpha = (fade * layer.opacity * 255f).toInt().coerceIn(0, 255)
             val col = lerpColor(startC, endC, t)
