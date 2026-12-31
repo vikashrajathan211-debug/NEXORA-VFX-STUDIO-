@@ -1,0 +1,6 @@
+{
+  "name": "Nexora VFX Studio",
+  "description": "Professional retro desktop-style multi-track VFX editor, compositor, timeline, and audio mixer for Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
